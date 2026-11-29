@@ -1,0 +1,98 @@
+import os
+import subprocess
+import sys
+import requests
+
+# Configuration
+GITHUB_USERNAME = "your_github_username"
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")  # Set via: export GITHUB_TOKEN="ghp_xxx"
+API_URL = "https://api.github.com/user/repos"
+
+
+def create_remote_repo(repo_name, description, private=False):
+    """Creates a new repository on GitHub via the REST API."""
+    if not GITHUB_TOKEN:
+        print("Error: GITHUB_TOKEN environment variable not set.")
+        sys.exit(1)
+
+    headers = {
+        "Authorization": f"token {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github.v3+json",
+    }
+    payload = {
+        "name": repo_name,
+        "description": description,
+        "private": private,
+        "auto_init": False,
+    }
+
+    response = requests.post(API_URL, json=payload, headers=headers, timeout=10)
+    if response.status_code == 201:
+        print(f"Successfully created GitHub repository: {repo_name}")
+        return response.json()["clone_url"]
+    else:
+        print(f"Failed to create repository: {response.status_code}")
+        print(response.json().get("message", "Unknown error"))
+        sys.exit(1)
+
+
+def generate_boilerplate(project_path, repo_name, description):
+    """Creates standard project folders and starter files."""
+    os.makedirs(os.path.join(project_path, "src"), exist_ok=True)
+    os.makedirs(os.path.join(project_path, "tests"), exist_ok=True)
+
+    # Create README.md
+    readme_content = f"# {repo_name}\n\n{description}\n\n## Getting Started\n\n```bash\npython src/main.py\n```\n"
+    with open(os.path.join(project_path, "README.md"), "w", encoding="utf-8") as f:
+        f.write(readme_content)
+
+    # Create .gitignore
+    gitignore_content = "__pycache__/\n*.py[cod]\n.env\nvenv/\n.vscode/\n.idea/\n"
+    with open(os.path.join(project_path, ".gitignore"), "w", encoding="utf-8") as f:
+        f.write(gitignore_content)
+
+    # Create starter main.py
+    main_content = 'def main():\n    print("Project initialized successfully!")\n\n\nif __name__ == "__main__":\n    main()\n'
+    with open(os.path.join(project_path, "src", "main.py"), "w", encoding="utf-8") as f:
+        f.write(main_content)
+
+
+def run_git_commands(project_path, clone_url):
+    """Initializes local git repository and pushes to remote."""
+    auth_url = clone_url.replace("https://", f"https://{GITHUB_USERNAME}:{GITHUB_TOKEN}@")
+    commands = [
+        ["git", "init"],
+        ["git", "branch", "-M", "main"],
+        ["git", "add", "."],
+        ["git", "commit", "-m", "Initial commit with project structure"],
+        ["git", "remote", "add", "origin", auth_url],
+        ["git", "push", "-u", "origin", "main"],
+    ]
+
+    for cmd in commands:
+        result = subprocess.run(cmd, cwd=project_path, capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"Git error executing {' '.join(cmd[:2])}: {result.stderr}")
+            sys.exit(1)
+    print("Initial commit pushed to 'main' branch.")
+
+
+def main():
+    print("=== GitHub New Project Generator ===")
+    repo_name = input("Enter project/repository name: ").strip()
+    description = input("Enter project description: ").strip()
+    is_private = input("Private repository? (y/N): ").strip().lower() == "y"
+
+    project_path = os.path.join(os.getcwd(), repo_name)
+    if os.path.exists(project_path):
+        print(f"Error: Directory '{repo_name}' already exists locally.")
+        sys.exit(1)
+
+    clone_url = create_remote_repo(repo_name, description, is_private)
+    generate_boilerplate(project_path, repo_name, description)
+    run_git_commands(project_path, clone_url)
+    print(f"\nDone! View your project at: https://github.com/{GITHUB_USERNAME}/{repo_name}")
+
+
+if __name__ == "__main__":
+    main()
